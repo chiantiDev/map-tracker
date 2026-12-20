@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react';
+import {useEffect, useRef, useState} from 'react';
 import * as maptilersdk from '@maptiler/sdk';
 import '@maptiler/sdk/dist/maptiler-sdk.css';
 import { createClient } from '@supabase/supabase-js';
+import './LiveTrackingMap.css'
 
 // Подставьте ваши данные из настроек Supabase
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
@@ -16,11 +17,23 @@ interface UserPresence {
 }
 
 export function LiveTrackingMap() {
+  const [onlineCount, setOnlineCount] = useState<number>(1);
+
   const mapContainer = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maptilersdk.Map | null>(null);
   const markersRef = useRef<Record<string, maptilersdk.Marker>>({});
   // Генерируем уникальный ID для текущей вкладки/устройства
-  const myUserIdRef = useRef<string>(crypto.randomUUID());
+  const getOrCreateUserId = () => {
+    let id = sessionStorage.getItem('tracker_user_id');
+    if (!id) {
+      id = crypto.randomUUID();
+      sessionStorage.setItem('tracker_user_id', id);
+    }
+    return id;
+  };
+
+  const myUserIdRef = useRef<string>(getOrCreateUserId());
+
 
   useEffect(() => {
     if (mapRef.current || !mapContainer.current) return;
@@ -48,6 +61,7 @@ export function LiveTrackingMap() {
       if (!mapRef.current) return;
 
       const state = channel.presenceState<UserPresence>();
+      setOnlineCount(Object.keys(state).length);
       const activeUserIds = new Set<string>();
 
       // Проходим по всем активным пользователям
@@ -126,5 +140,18 @@ export function LiveTrackingMap() {
     };
   }, []);
 
-  return <div ref={mapContainer} style={{ width: '100%', height: '500px' }} />;
+  return (
+    <div className="map-wrap">
+      <div ref={mapContainer} className="map" />;
+      <div style={{ position: 'relative', width: '100%', height: '500px' }}>
+        <div style={{
+          position: 'absolute', top: 10, left: 10, zIndex: 10,
+          background: 'white', padding: '6px 12px', borderRadius: 8,
+          boxShadow: '0 2px 6px rgba(0,0,0,0.2)', fontSize: 14
+        }}>
+          Устройств в сети: {onlineCount}
+        </div>
+      </div>
+    </div>
+  )
 }
