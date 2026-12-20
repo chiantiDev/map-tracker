@@ -4,11 +4,17 @@ import '@maptiler/sdk/dist/maptiler-sdk.css';
 import { createClient } from '@supabase/supabase-js';
 import './LiveTrackingMap.css'
 
-// Подставьте ваши данные из настроек Supabase
+const MAPTILER_API_KEY = import.meta.env.VITE_MAPTILER_API_KEY;
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
-const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  realtime: {
+    params: {
+      eventsPerSecond: 10,
+    },
+  },
+});
 
 interface UserPresence {
   userId: string;
@@ -27,6 +33,7 @@ export function LiveTrackingMap() {
   const mapContainer = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maptilersdk.Map | null>(null);
   const markersRef = useRef<Record<string, maptilersdk.Marker>>({});
+  const lastSentRef = useRef<number>(0);
   // Генерируем уникальный ID для текущей вкладки/устройства
   const getOrCreateUserId = () => {
     let id = sessionStorage.getItem('tracker_user_id');
@@ -43,7 +50,7 @@ export function LiveTrackingMap() {
   useEffect(() => {
     if (mapRef.current || !mapContainer.current) return;
 
-    maptilersdk.config.apiKey = import.meta.env.VITE_MAPTILER_API_KEY;
+    maptilersdk.config.apiKey = MAPTILER_API_KEY;
     const map = new maptilersdk.Map({
       container: mapContainer.current,
       style: maptilersdk.MapStyle.STREETS,
@@ -119,11 +126,19 @@ export function LiveTrackingMap() {
 
         const handleSuccess = async (pos: GeolocationPosition) => {
           setGpsStatus(`GPS ОК (±${Math.round(pos.coords.accuracy)}м)`);
-          await channel.track({
-            userId: myUserIdRef.current,
-            lng: pos.coords.longitude,
-            lat: pos.coords.latitude,
-          });
+          const now = Date.now();
+          // Отправляем координаты в Supabase не чаще одного раза в 2000 мс (2 секунды)
+          if (now - lastSentRef.current < 2000) return;
+          lastSentRef.current = now;
+
+          // Проверяем, что канал открыт перед отправкой
+          if (channel.state === 'joined') {
+            await channel.track({
+              userId: myUserIdRef.current,
+              lng: pos.coords.longitude,
+              lat: pos.coords.latitude,
+            });
+          }
         };
 
         const handleError = (err: GeolocationPositionError) => {
