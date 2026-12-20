@@ -19,6 +19,9 @@ interface UserPresence {
 export function LiveTrackingMap() {
   const [onlineCount, setOnlineCount] = useState<number>(1);
 
+  // состояние для вывода статуса/ошибки GPS прямо на экран:
+  const [gpsStatus, setGpsStatus] = useState<string>('Определение GPS...');
+
   const mapContainer = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maptilersdk.Map | null>(null);
   const markersRef = useRef<Record<string, maptilersdk.Marker>>({});
@@ -99,22 +102,43 @@ export function LiveTrackingMap() {
     });
 
     // 3. Подключаемся к каналу и начинаем отправлять свои GPS-координаты
-    let watchId: number;
+    let watchId: number | undefined;
 
-    channel.subscribe((status) => {
+    channel.subscribe(async (status) => {
       if (status === 'SUBSCRIBED') {
-        watchId = navigator.geolocation.watchPosition(
-          async (pos) => {
-            // Отправляем свои координаты в общий канал
-            await channel.track({
-              userId: myUserIdRef.current,
-              lng: pos.coords.longitude,
-              lat: pos.coords.latitude,
-            });
-          },
-          (err) => console.error('Ошибка GPS:', err),
-          { enableHighAccuracy: true, maximumAge: 3000 }
-        );
+        // 1. Сразу регистрируем устройство в комнате, чтобы счётчик обновился мгновенно
+        await channel.track({
+          userId: myUserIdRef.current,
+          lng: null,
+          lat: null,
+        });
+
+        const handleSuccess = async (pos: GeolocationPosition) => {
+          setGpsStatus(`GPS ОК (±${Math.round(pos.coords.accuracy)}м)`);
+          await channel.track({
+            userId: myUserIdRef.current,
+            lng: pos.coords.longitude,
+            lat: pos.coords.latitude,
+          });
+        };
+
+        const handleError = (err: GeolocationPositionError) => {
+          setGpsStatus(`Ошибка GPS (${err.code}): ${err.message}`);
+        };
+
+        // 2. Мгновенный первичный запрос координат (даже если устройство не двигается)
+        navigator.geolocation.getCurrentPosition(handleSuccess, handleError, {
+          enableHighAccuracy: false,
+          timeout: 15000,
+          maximumAge: 10000,
+        });
+
+        // 3. Непрерывное слежение при перемещении
+        watchId = navigator.geolocation.watchPosition(handleSuccess, handleError, {
+          enableHighAccuracy: true,
+          timeout: 15000,
+          maximumAge: 5000,
+        });
       }
     });
 
@@ -141,16 +165,11 @@ export function LiveTrackingMap() {
   }, []);
 
   return (
-    <div className="map-wrap">
-      <div ref={mapContainer} className="map" />;
-      <div style={{ position: 'relative', width: '100%', height: '500px' }}>
-        <div style={{
-          position: 'absolute', top: 10, left: 10, zIndex: 10,
-          background: 'white', padding: '6px 12px', borderRadius: 8,
-          boxShadow: '0 2px 6px rgba(0,0,0,0.2)', fontSize: 14
-        }}>
-          Устройств в сети: {onlineCount}
-        </div>
+    <div className={'map-wrap'}>
+      <div ref={mapContainer} className={'map'}/>;
+      <div className={'info-user-wrapper'}>
+        <div className={'user-count'}>Устройств в сети: {onlineCount}</div>
+        <div className={'gps-user-status'}>{gpsStatus}</div>
       </div>
     </div>
   )
