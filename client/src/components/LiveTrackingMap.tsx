@@ -22,6 +22,8 @@ export function LiveTrackingMap() {
   // состояние для вывода статуса/ошибки GPS прямо на экран:
   const [gpsStatus, setGpsStatus] = useState<string>('Определение GPS...');
 
+  const [channelStatus, setChannelStatus] = useState<string>('Подключение...');
+
   const mapContainer = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maptilersdk.Map | null>(null);
   const markersRef = useRef<Record<string, maptilersdk.Marker>>({});
@@ -105,13 +107,15 @@ export function LiveTrackingMap() {
     let watchId: number | undefined;
 
     channel.subscribe(async (status) => {
+      setChannelStatus(status);
       if (status === 'SUBSCRIBED') {
         // 1. Сразу регистрируем устройство в комнате, чтобы счётчик обновился мгновенно
-        await channel.track({
+        const res = await channel.track({
           userId: myUserIdRef.current,
           lng: null,
           lat: null,
         });
+        setChannelStatus(`${status} (track: ${res})`);
 
         const handleSuccess = async (pos: GeolocationPosition) => {
           setGpsStatus(`GPS ОК (±${Math.round(pos.coords.accuracy)}м)`);
@@ -170,6 +174,7 @@ export function LiveTrackingMap() {
       <div className={'info-user-wrapper'}>
         <div className={'user-count'}>Устройств в сети: {onlineCount}</div>
         <div className={'gps-user-status'}>{gpsStatus}</div>
+        {channelStatus}
       </div>
     </div>
   )
