@@ -100,6 +100,27 @@ export function LiveTrackingMap() {
     let watchId: number | undefined;
     let lastCoords: { lng: number; lat: number } | null = null;
 
+    // Вспомогательная функция для отправки текущих координат в сеть
+    const broadcastMyLocation = () => {
+      if (lastCoords && channel.state === 'joined') {
+        void channel.send({
+          type: 'broadcast',
+          event: 'location',
+          payload: { userId: myUserIdRef.current, ...lastCoords },
+        });
+      }
+    };
+
+    // Когда кто-то новый заходит в комнату — сразу делимся с ним своими координатами
+    channel.on('presence', { event: 'join' }, () => {
+      broadcastMyLocation();
+    });
+
+    // Периодически (раз в 5 сек) отправляем свои координаты, даже если устройство лежит неподвижно
+    const heartbeatInterval = setInterval(() => {
+      broadcastMyLocation();
+    }, 5000);
+
     channel.subscribe(async (status) => {
       setChannelStatus(status);
 
@@ -171,6 +192,7 @@ export function LiveTrackingMap() {
     });
 
     return () => {
+      clearInterval(heartbeatInterval);
       if (watchId !== undefined) {
         navigator.geolocation.clearWatch(watchId);
       }
