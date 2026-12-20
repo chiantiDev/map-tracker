@@ -104,6 +104,18 @@ export function LiveTrackingMap() {
       }
     });
 
+    const geolocateControl = new maptilersdk.GeolocateControl({
+      positionOptions: { enableHighAccuracy: false },
+      trackUserLocation: true,
+    });
+
+    map.addControl(geolocateControl, 'top-right');
+
+// Запускаем геолокацию автоматически, как только карта загрузится
+    map.on('load', () => {
+      geolocateControl.trigger();
+    });
+
     return () => {
       if (watchId !== undefined) {
         navigator.geolocation.clearWatch(watchId);
